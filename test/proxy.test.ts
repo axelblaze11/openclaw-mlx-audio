@@ -230,6 +230,7 @@ test("TtsProxy waits for ensureUpstreamReady on /v1/audio/speech", async () => {
       top_k: cfg.topK,
       repetition_penalty: cfg.repetitionPenalty,
       response_format: "mp3",
+      instruct: cfg.instruct,
     });
   } finally {
     await proxy.stop();
@@ -542,4 +543,169 @@ test("TtsProxy watchClientDisconnect handles client request stream errors", () =
   assert.equal(statusCode, 400);
   assert.match(responseBody, /Client request stream error/);
   assert.equal((res as unknown as { destroyed: boolean }).destroyed, false);
+});
+
+test("TtsProxy applies per-request instruct over plugin default", async () => {
+  const upstreamBodies: Array<Record<string, unknown>> = [];
+  const upstream = await createUpstream((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      upstreamBodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+
+  const proxyPort = await getFreePort();
+  const { logger } = createLoggerStore();
+  const cfg = resolveConfig({
+    port: upstream.port,
+    proxyPort,
+    model: "mlx-community/Kokoro-82M-8bit",
+    instruct: "plugin default voice",
+  });
+  const proxy = new TtsProxy(cfg, logger);
+
+  try {
+    await proxy.start();
+    const response = await request(
+      proxyPort,
+      "POST",
+      "/v1/audio/speech",
+      JSON.stringify({
+        input: "hello",
+        instruct: "per sentence calm",
+      }),
+      { "Content-Type": "application/json" },
+    );
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(upstreamBodies[0]?.instruct, "per sentence calm");
+  } finally {
+    await proxy.stop();
+    await closeServer(upstream.server);
+  }
+});
+
+test("TtsProxy ref_instruct wins over instruct", async () => {
+  const upstreamBodies: Array<Record<string, unknown>> = [];
+  const upstream = await createUpstream((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      upstreamBodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+
+  const proxyPort = await getFreePort();
+  const { logger } = createLoggerStore();
+  const cfg = resolveConfig({
+    port: upstream.port,
+    proxyPort,
+    model: "mlx-community/Kokoro-82M-8bit",
+    instruct: "plugin",
+  });
+  const proxy = new TtsProxy(cfg, logger);
+
+  try {
+    await proxy.start();
+    await request(
+      proxyPort,
+      "POST",
+      "/v1/audio/speech",
+      JSON.stringify({
+        input: "hi",
+        instruct: "from instruct",
+        ref_instruct: "from ref_instruct",
+      }),
+      { "Content-Type": "application/json" },
+    );
+
+    const upstreamBody = upstreamBodies[0];
+    assert.equal(upstreamBody?.instruct, "from ref_instruct");
+    assert.equal(Object.hasOwn(upstreamBody ?? {}, "ref_instruct"), false);
+  } finally {
+    await proxy.stop();
+    await closeServer(upstream.server);
+  }
+});
+
+test("TtsProxy strips ref_audio for VoiceDesign model", async () => {
+  const upstreamBodies: Array<Record<string, unknown>> = [];
+  const upstream = await createUpstream((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      upstreamBodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+
+  const proxyPort = await getFreePort();
+  const { logger } = createLoggerStore();
+  const cfg = resolveConfig({
+    port: upstream.port,
+    proxyPort,
+    model: "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit",
+    refAudio: "/tmp/should-not-send.wav",
+    refText: "nope",
+  });
+  const proxy = new TtsProxy(cfg, logger);
+
+  try {
+    await proxy.start();
+    await request(
+      proxyPort,
+      "POST",
+      "/v1/audio/speech",
+      JSON.stringify({ input: "design me a voice" }),
+      { "Content-Type": "application/json" },
+    );
+
+    const upstreamBody = upstreamBodies[0];
+    assert.equal(Object.hasOwn(upstreamBody ?? {}, "ref_audio"), false);
+    assert.equal(Object.hasOwn(upstreamBody ?? {}, "ref_text"), false);
+  } finally {
+    await proxy.stop();
+    await closeServer(upstream.server);
+  }
+});
+
+test("TtsProxy refInstruct camelCase in body is accepted as per-request instruct", async () => {
+  const upstreamBodies: Array<Record<string, unknown>> = [];
+  const upstream = await createUpstream((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      upstreamBodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+
+  const proxyPort = await getFreePort();
+  const { logger } = createLoggerStore();
+  const cfg = resolveConfig({ port: upstream.port, proxyPort });
+  const proxy = new TtsProxy(cfg, logger);
+
+  try {
+    await proxy.start();
+    await request(
+      proxyPort,
+      "POST",
+      "/v1/audio/speech",
+      JSON.stringify({ input: "hi", refInstruct: "camel case style" }),
+      { "Content-Type": "application/json" },
+    );
+
+    assert.equal(upstreamBodies[0]?.instruct, "camel case style");
+    assert.equal(Object.hasOwn(upstreamBodies[0] ?? {}, "refInstruct"), false);
+  } finally {
+    await proxy.stop();
+    await closeServer(upstream.server);
+  }
 });

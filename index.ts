@@ -508,7 +508,11 @@ export default function register(api: PluginApi) {
     scheduleConfigRefreshLoop(CONFIG_REFRESH_INTERVAL_MS);
   }
 
-  async function generateAudioViaProxy(text: string, outputPath?: string): Promise<{ ok: true; path: string; bytes: number } | { ok: false; error: string; statusCode?: number }> {
+  async function generateAudioViaProxy(
+    text: string,
+    outputPath?: string,
+    voice?: { instruct?: string; refInstruct?: string },
+  ): Promise<{ ok: true; path: string; bytes: number } | { ok: false; error: string; statusCode?: number }> {
     await applyConfig("generate request");
     try {
       await ensureServerReady();
@@ -524,7 +528,15 @@ export default function register(api: PluginApi) {
         settled = true;
         resolve(result);
       };
-      const body = JSON.stringify({ ...buildInjectedParams(cfg, text), input: text });
+      const payload: Record<string, unknown> = { ...buildInjectedParams(cfg, text), input: text };
+      const refIns = voice?.refInstruct?.trim();
+      const ins = voice?.instruct?.trim();
+      if (refIns) {
+        payload.ref_instruct = refIns;
+      } else if (ins) {
+        payload.instruct = ins;
+      }
+      const body = JSON.stringify(payload);
       const req = http.request(
         {
           hostname: "127.0.0.1",
@@ -662,6 +674,16 @@ export default function register(api: PluginApi) {
         },
         text: { type: "string", description: "Text to synthesize (for generate)" },
         outputPath: { type: "string", description: "Save audio to path under /tmp or ~/.openclaw/mlx-audio/outputs (for generate)" },
+        instruct: {
+          type: "string",
+          description:
+            "Per-utterance voice-design instruction (Qwen3 VoiceDesign). Sent to proxy as instruct; use refInstruct instead to match OpenAI-style ref_instruct.",
+        },
+        refInstruct: {
+          type: "string",
+          description:
+            "Per-utterance voice-design instruction (alias). If both instruct and refInstruct are set, refInstruct wins (sent as ref_instruct).",
+        },
       },
       required: ["action"],
     },
@@ -683,6 +705,8 @@ export default function register(api: PluginApi) {
             serverPort: portBinding.serverPort,
             portMode: portBinding.mode,
             langCode: cfg.langCode,
+            instruct: cfg.instruct,
+            refInstruct: cfg.refInstruct,
             pythonEnvMode: cfg.pythonEnvMode,
             pythonExecutable: cfg.pythonEnvMode === "external" ? cfg.pythonExecutable : undefined,
           },
@@ -711,7 +735,9 @@ export default function register(api: PluginApi) {
         const text = params.text as string;
         if (!text) return { content: [{ type: "text", text: JSON.stringify({ error: "text is required for generate action" }) }] };
         const outputPath = params.outputPath as string | undefined;
-        const result = await generateAudioViaProxy(text, outputPath);
+        const instruct = typeof params.instruct === "string" ? params.instruct : undefined;
+        const refInstruct = typeof params.refInstruct === "string" ? params.refInstruct : undefined;
+        const result = await generateAudioViaProxy(text, outputPath, { instruct, refInstruct });
         return { content: [{ type: "text", text: JSON.stringify(result) }] };
       }
 

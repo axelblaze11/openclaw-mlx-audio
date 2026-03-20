@@ -60,6 +60,7 @@ export interface MlxAudioConfig {
   refAudio?: string;
   refText?: string;
   instruct?: string;
+  refInstruct?: string;
   temperature: number;
   topP: number;
   topK: number;
@@ -80,7 +81,7 @@ export interface PortBinding {
 /** All required keys with their schema-declared defaults. */
 const DEFAULTS: MlxAudioConfig = {
   port: 19280,
-  model: "mlx-community/Kokoro-82M-bf16",
+  model: "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit",
   pythonEnvMode: "managed",
   speed: 1.0,
   langCode: "auto",
@@ -108,6 +109,18 @@ export function resolveConfig(raw: Partial<MlxAudioConfig> | undefined): MlxAudi
     if (cfg.pythonExecutable.length === 0) {
       cfg.pythonExecutable = undefined;
     }
+  }
+
+  if (typeof cfg.instruct === "string") {
+    const t = cfg.instruct.trim();
+    cfg.instruct = t.length > 0 ? t : undefined;
+  }
+  if (typeof cfg.refInstruct === "string") {
+    const t = cfg.refInstruct.trim();
+    cfg.refInstruct = t.length > 0 ? t : undefined;
+  }
+  if (cfg.refInstruct) {
+    cfg.instruct = cfg.refInstruct;
   }
 
   if (!(typeof cfg.model === "string" && cfg.model.trim().length > 0)) {
@@ -206,6 +219,11 @@ export function detectLangCode(text: string): string {
 
 // ---------- upstream params builder ----------------------------------------
 
+/** True when the model id is Qwen3 VoiceDesign (instruct-only; ref_audio is ignored by the model). */
+export function isVoiceDesignModel(modelId: string): boolean {
+  return /voicedesign/i.test(modelId);
+}
+
 /** Build the extra body fields to inject into the upstream request. */
 export function buildInjectedParams(cfg: MlxAudioConfig, text?: string): Record<string, unknown> {
   const langCode = cfg.langCode === "auto" && text ? detectLangCode(text) : cfg.langCode;
@@ -219,8 +237,10 @@ export function buildInjectedParams(cfg: MlxAudioConfig, text?: string): Record<
     repetition_penalty: cfg.repetitionPenalty,
     response_format: "mp3",
   };
-  if (cfg.refAudio) params.ref_audio = cfg.refAudio;
-  if (cfg.refText) params.ref_text = cfg.refText;
+  if (!isVoiceDesignModel(cfg.model)) {
+    if (cfg.refAudio) params.ref_audio = cfg.refAudio;
+    if (cfg.refText) params.ref_text = cfg.refText;
+  }
   if (cfg.instruct) params.instruct = cfg.instruct;
   return params;
 }

@@ -2,7 +2,7 @@
 
 import http from "node:http";
 import type { MlxAudioConfig } from "./config.js";
-import { buildInjectedParams, resolvePortBinding } from "./config.js";
+import { buildInjectedParams, isVoiceDesignModel, resolvePortBinding } from "./config.js";
 import { runCommand } from "./run-command.js";
 
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
@@ -14,6 +14,40 @@ const OPENAI_VOICE_NAMES = new Set([
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function firstNonEmptyTrimmedString(obj: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const v = obj[key];
+    if (typeof v === "string") {
+      const t = v.trim();
+      if (t.length > 0) return t;
+    }
+  }
+  return "";
+}
+
+/** Finalize merged speech JSON: per-request instruct wins; strip non-upstream keys; VoiceDesign drops ref fields. */
+function finalizeSpeechUpstreamBody(
+  parsed: Record<string, unknown>,
+  merged: Record<string, unknown>,
+  cfg: MlxAudioConfig,
+): void {
+  const perRequestInstruct =
+    firstNonEmptyTrimmedString(parsed, ["ref_instruct", "refInstruct"])
+    || firstNonEmptyTrimmedString(parsed, ["instruct"]);
+  if (perRequestInstruct) {
+    merged.instruct = perRequestInstruct;
+  }
+
+  delete merged.ref_instruct;
+  delete merged.refInstruct;
+
+  const modelId = typeof merged.model === "string" && merged.model.trim().length > 0 ? merged.model : cfg.model;
+  if (isVoiceDesignModel(modelId)) {
+    delete merged.ref_audio;
+    delete merged.ref_text;
+  }
 }
 
 export class TtsProxy {
@@ -142,6 +176,7 @@ export class TtsProxy {
         const merged: Record<string, unknown> = { ...parsed, ...injected };
         // Keep original input text
         merged.input = parsed.input;
+        finalizeSpeechUpstreamBody(parsed, merged, this.cfg);
         // Strip OpenAI-specific voice names that cause upstream models like
         // Kokoro to silently fail with empty output. Model-native voice names
         // (e.g. Kokoro's af_heart, af_bella) are preserved.

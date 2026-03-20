@@ -67,7 +67,9 @@ Set options in `plugins.entries.openclaw-mlx-audio.config` within `openclaw.json
 }
 ```
 
-The default configuration uses Kokoro-82M with `langCode: auto` (Kokoro language auto-detection). For Chinese with Qwen3-TTS, set `model`:
+The default configuration uses **Qwen3 VoiceDesign 4bit** (`mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit`) with a default `instruct` string; override per sentence via `ref_instruct` / `instruct` on `POST /v1/audio/speech`, or use tool fields `refInstruct` / `instruct`. For lightweight Kokoro or Qwen3 Base (reference-audio clone), set `model` (and for Base, `refAudio` / `refText`).
+
+Example Qwen3 Base (Chinese):
 
 ```json
 {

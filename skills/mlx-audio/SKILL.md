@@ -15,7 +15,9 @@ Generate speech locally on Apple Silicon using mlx-audio. No API key, no cloud d
 {
   "action": "generate",
   "text": "Text to synthesize",
-  "outputPath": "/optional/path/to/output.mp3"
+  "outputPath": "/optional/path/to/output.mp3",
+  "instruct": "Optional per-utterance voice-design line (Qwen3 VoiceDesign)",
+  "refInstruct": "Same as instruct; if both are set, refInstruct wins (matches ref_instruct in HTTP API)"
 }
 ```
 
@@ -29,8 +31,26 @@ Returns path to generated audio file. `outputPath` is restricted to `/tmp` or `~
 }
 ```
 
-Returns server status, loaded model, server `startedAt` timestamp, and config.
+Returns server status, loaded model, server `startedAt` timestamp, and config (including default `instruct` / `refInstruct` when set).
 Also includes startup phase and approximate model cache download progress when warming up.
+
+## OpenClaw TTS / OpenAI-compatible `POST /v1/audio/speech`
+
+When the gateway uses this plugin as `OPENAI_TTS_BASE_URL`, each request can carry a **per-sentence** voice design string:
+
+| Body field | Purpose |
+|------------|---------|
+| `ref_instruct` | Preferred alias for per-request instruct (wins over `instruct` if both are set) |
+| `refInstruct` | Same as `ref_instruct` (camelCase; stripped before upstream) |
+| `instruct` | Per-request instruct when `ref_instruct` / `refInstruct` are empty |
+
+Plugin defaults (`instruct` / `refInstruct` in config) apply only when the client omits all of the above.
+
+**Qwen3 VoiceDesign** (default model `mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit`) is **instruct-only**: `ref_audio` / `ref_text` from config or client body are **not** forwarded to mlx-audio, so reference clips are not loaded by mistake. For real reference-audio cloning, set `model` to a **Qwen3 Base** (or other clone-capable) checkpoint and configure `refAudio` / `refText`.
+
+## Streaming
+
+Successful `POST /v1/audio/speech` responses are **forwarded as they arrive** from mlx-audio (chunked transfer). The proxy does not buffer the full MP3 before sending; the first audio bytes flush after the first upstream chunk. Errors still use small JSON bodies.
 
 ## Commands
 
@@ -44,10 +64,11 @@ Also includes startup phase and approximate model cache download progress when w
 
 | Model | Languages | Description |
 |---|---|---|
-| Kokoro-82M (default) | EN, JA, ZH, FR, ES, IT, PT, HI | Lightweight, multilingual, 54 preset voices |
-| Qwen3-TTS-0.6B-Base | ZH, EN, JA, KO, and more | Higher Chinese quality. Supports 3-second reference audio voice cloning |
-| Qwen3-TTS-1.7B-VoiceDesign | ZH, EN, JA, KO, and more | Generates voices from natural language descriptions. Requires 16 GB+ |
-| Chatterbox | 16 languages | Widest language coverage. Requires 16 GB+ |
+| Qwen3 VoiceDesign 4bit (default) | ZH, EN, JA, KO, and more | Instruct-driven voices; no reference-audio clone path |
+| Kokoro-82M | EN, JA, ZH, FR, ES, IT, PT, HI | Lightweight, multilingual, 54 preset voices |
+| Qwen3-TTS-0.6B-Base | ZH, EN, JA, KO, and more | Higher Chinese quality; supports short reference audio + transcript for cloning |
+| Qwen3-TTS-1.7B-VoiceDesign (bf16) | ZH, EN, JA, KO, and more | Full-precision voice design; heavier than 4bit |
+| Chatterbox | 16 languages | Wide language coverage; expressive tags in plain text for Turbo variants |
 
 ## Notes
 

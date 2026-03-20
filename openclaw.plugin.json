@@ -26,8 +26,8 @@
       "model": {
         "type": "string",
         "minLength": 1,
-        "default": "mlx-community/Kokoro-82M-bf16",
-        "description": "HuggingFace model ID"
+        "default": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit",
+        "description": "HuggingFace model ID (default: Qwen3 VoiceDesign 4bit — instruct-driven, no reference-audio clone)"
       },
       "pythonEnvMode": {
         "type": "string",
@@ -63,7 +63,12 @@
       },
       "instruct": {
         "type": "string",
-        "description": "Voice design instruction (Qwen3 VoiceDesign only)"
+        "default": "Young adult female voice, warm and clear, natural pacing, subtle emotional expressiveness.",
+        "description": "Default voice-design prompt for Qwen3 VoiceDesign. Per-request: send instruct or ref_instruct in POST /v1/audio/speech (ref_instruct wins). mlx_audio_tts generate: instruct or refInstruct."
+      },
+      "refInstruct": {
+        "type": "string",
+        "description": "Alias for instruct in plugin config. When set (non-empty), overrides instruct for defaults only."
       },
       "temperature": {
         "type": "number",
@@ -121,7 +126,7 @@
     },
     "model": {
       "label": "Model",
-      "placeholder": "mlx-community/Kokoro-82M-bf16"
+      "placeholder": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit"
     },
     "pythonEnvMode": {
       "label": "Python Env Mode"
@@ -135,6 +140,12 @@
     },
     "refText": {
       "label": "Reference Audio Text"
+    },
+    "instruct": {
+      "label": "Voice design (default instruct)"
+    },
+    "refInstruct": {
+      "label": "Voice design (alias, overrides instruct)"
     }
   }
 }

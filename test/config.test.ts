@@ -11,7 +11,11 @@ test("resolveConfig uses defaults when config is undefined", () => {
   assert.equal(ports.publicPort, 19280);
   assert.equal(ports.serverPort, 19281);
   assert.equal(ports.mode, "single-port");
-  assert.equal(cfg.model, "mlx-community/Kokoro-82M-bf16");
+  assert.equal(cfg.model, "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit");
+  assert.equal(
+    cfg.instruct,
+    "Young adult female voice, warm and clear, natural pacing, subtle emotional expressiveness.",
+  );
   assert.equal(cfg.pythonEnvMode, "managed");
   assert.equal(cfg.speed, 1.0);
   assert.equal(cfg.langCode, "auto");
@@ -90,6 +94,7 @@ test("resolveConfig rejects invalid pythonEnvMode", () => {
 
 test("buildInjectedParams includes optional fields when provided", () => {
   const cfg = resolveConfig({
+    model: "mlx-community/Kokoro-82M-bf16",
     refAudio: "/tmp/ref.wav",
     refText: "reference text",
     instruct: "calm style",
@@ -106,13 +111,36 @@ test("buildInjectedParams includes optional fields when provided", () => {
   assert.equal(params.instruct, "calm style");
 });
 
-test("buildInjectedParams skips optional fields when absent", () => {
+test("buildInjectedParams skips ref clone fields for VoiceDesign default model", () => {
   const cfg = resolveConfig(undefined);
   const params = buildInjectedParams(cfg);
 
   assert.equal(Object.hasOwn(params, "ref_audio"), false);
   assert.equal(Object.hasOwn(params, "ref_text"), false);
-  assert.equal(Object.hasOwn(params, "instruct"), false);
+  assert.equal(
+    params.instruct,
+    "Young adult female voice, warm and clear, natural pacing, subtle emotional expressiveness.",
+  );
+});
+
+test("resolveConfig refInstruct overrides instruct", () => {
+  const cfg = resolveConfig({
+    instruct: "from instruct",
+    refInstruct: " from ref ",
+  });
+  assert.equal(cfg.instruct, "from ref");
+  assert.equal(cfg.refInstruct, "from ref");
+});
+
+test("buildInjectedParams omits ref_audio when model is VoiceDesign", () => {
+  const cfg = resolveConfig({
+    model: "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit",
+    refAudio: "/tmp/ref.wav",
+    refText: "reference",
+  });
+  const params = buildInjectedParams(cfg);
+  assert.equal(Object.hasOwn(params, "ref_audio"), false);
+  assert.equal(Object.hasOwn(params, "ref_text"), false);
 });
 
 test("detectLangCode returns 'a' for English text", () => {
